@@ -3,6 +3,7 @@ import 'package:campusmarket/constant/const.dart';
 import 'package:campusmarket/navbar_screen/nav_bar_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class SignInScreen extends StatefulWidget {
   SignInScreen({super.key});
@@ -16,12 +17,164 @@ class _SignInScreenState extends State<SignInScreen> {
   final TextEditingController passwordController = TextEditingController();
 
   bool isPasswordVisible = false;
+  bool isLoading = false;
 
   @override
   void dispose() {
     emailController.dispose();
     passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _signIn() async {
+    final email = emailController.text.trim().toLowerCase();
+    // Do not trim passwords: whitespace can be part of a valid password.
+    final password = passwordController.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      _showMessage('Please enter your email and password.');
+      return;
+    }
+
+    if (!email.contains('@')) {
+      _showMessage('Please enter a valid email address.');
+      return;
+    }
+
+    setState(() => isLoading = true);
+
+    try {
+      // Firebase Authentication verifies the user's email and password.
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      final firebaseUser = credential.user;
+      if (firebaseUser == null) {
+        _showMessage('Login failed. Please try again.');
+        return;
+      }
+
+      // Keep the existing Firestore user table and its fields unchanged.
+      // Search by email so this also works if older documents have random IDs.
+      final usersRef = FirebaseFirestore.instance.collection('users');
+      final querySnapshot =
+          await usersRef.where('email', isEqualTo: email).limit(1).get();
+
+      Map<String, dynamic> userData;
+
+      if (querySnapshot.docs.isNotEmpty) {
+        userData = Map<String, dynamic>.from(querySnapshot.docs.first.data());
+      } else {
+        // Newer signup flow may use the Firebase UID as the document ID.
+        final uidDoc = await usersRef.doc(firebaseUser.uid).get();
+        if (!uidDoc.exists || uidDoc.data() == null) {
+          // Authentication succeeded, but the app's profile record is missing.
+          await FirebaseAuth.instance.signOut();
+          _showMessage(
+            'Your account was authenticated, but your CampusMarket profile '
+            'could not be found. Please contact support or sign up again.',
+          );
+          return;
+        }
+        userData = Map<String, dynamic>.from(uidDoc.data()!);
+      }
+
+      // Preserve all existing profile fields (university, name, email,
+      // userId, createdAt, etc.). Do not use the old "passport" field
+      // to validate passwords; Firebase Authentication handles that.
+      user = userData;
+      await saveUser(userData);
+
+      if (!mounted) return;
+
+      _showMessage('Login successful!');
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => NavbarScreen(),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      String message;
+      switch (e.code) {
+        case 'invalid-email':
+          message = 'Please enter a valid email address.';
+          break;
+        case 'user-not-found':
+          message = 'No account found with this email.';
+          break;
+        case 'wrong-password':
+        case 'invalid-credential':
+          message = 'Incorrect email or password.';
+          break;
+        case 'user-disabled':
+          message = 'This account has been disabled.';
+          break;
+        case 'too-many-requests':
+          message = 'Too many attempts. Please try again later.';
+          break;
+        case 'network-request-failed':
+          message = 'Network error. Check your internet connection.';
+          break;
+        case 'operation-not-allowed':
+          message =
+              'Email/password sign-in is disabled in Firebase Authentication.';
+          break;
+        default:
+          message = e.message ?? 'Login failed. Please try again.';
+      }
+      _showMessage(message);
+    } catch (e) {
+      _showMessage('Login failed. Please check your connection and try again.');
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    final email = emailController.text.trim().toLowerCase();
+
+    if (email.isEmpty || !email.contains('@')) {
+      _showMessage('Enter your email address first to reset your password.');
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (!mounted) return;
+      _showMessage('Password reset email sent. Check your inbox.');
+    } on FirebaseAuthException catch (e) {
+      String message;
+      switch (e.code) {
+        case 'invalid-email':
+          message = 'Please enter a valid email address.';
+          break;
+        case 'user-not-found':
+          message = 'No account found with this email.';
+          break;
+        case 'network-request-failed':
+          message = 'Network error. Check your internet connection.';
+          break;
+        default:
+          message = e.message ?? 'Could not send the password reset email.';
+      }
+      _showMessage(message);
+    } catch (_) {
+      _showMessage(
+          'Could not send the password reset email. Please try again.');
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -178,7 +331,7 @@ class _SignInScreenState extends State<SignInScreen> {
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () {},
+                  onPressed: isLoading ? null : _resetPassword,
                   child: Text(
                     'Forgot Password?',
                     style: TextStyle(
@@ -193,74 +346,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton(
-                  onPressed: () async {
-                    final email = emailController.text.trim().toLowerCase();
-                    final passport = passwordController.text.trim();
-
-                    if (email.isEmpty || passport.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content:
-                              Text('Please enter email and passport number'),
-                        ),
-                      );
-                      return;
-                    }
-
-                    try {
-                      final usersRef =
-                          FirebaseFirestore.instance.collection('users');
-
-                      final querySnapshot = await usersRef
-                          .where('email', isEqualTo: email)
-                          .limit(1)
-                          .get();
-
-                      if (querySnapshot.docs.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('No account found with this email'),
-                          ),
-                        );
-                        return;
-                      }
-
-                      final userDoc = querySnapshot.docs.first;
-                      final userData = userDoc.data();
-
-                      user = userData;
-
-                      if (userData['passport'] != passport) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Incorrect passport number'),
-                          ),
-                        );
-                        return;
-                      }
-
-                      await saveUser(userData);
-
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Login successful!'),
-                        ),
-                      );
-
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => NavbarScreen(),
-                        ),
-                      );
-                    } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Login failed: $e'),
-                        ),
-                      );
-                    }
-                  },
+                  onPressed: isLoading ? null : _signIn,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: themeColor,
                     foregroundColor: whiteColor,
@@ -269,13 +355,23 @@ class _SignInScreenState extends State<SignInScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  child: Text(
-                    'Sign In',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  child: isLoading
+                      ? const SizedBox(
+                          height: 22,
+                          width: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Text(
+                          'Sign In',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
               SizedBox(height: 30),

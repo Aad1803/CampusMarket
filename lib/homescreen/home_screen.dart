@@ -25,31 +25,114 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController searchController = TextEditingController();
 
   int selectedCategory = 0;
-  List<String> newCategories = categories;
+  late final List<String> newCategories;
 
   List<Map<String, dynamic>> products = [];
+  bool isLoading = true;
+
+  // Active filter settings.
+  String selectedCondition = 'All';
+  String sortOption = 'Newest first';
+  double? minimumPrice;
+  double? maximumPrice;
+  bool onlyWithImages = false;
 
   List<Map<String, dynamic>> get filteredProducts {
-    if (selectedCategory == 0) {
-      return products;
+    final query = searchController.text.trim().toLowerCase();
+    final selectedCategoryName =
+        newCategories.isEmpty ? 'All' : newCategories[selectedCategory];
+
+    final result = products.where((product) {
+      final category = (product['category'] ?? '').toString();
+      final condition = (product['condition'] ?? '').toString();
+      final name = (product['name'] ?? product['productName'] ?? '').toString();
+      final seller = (product['sellerName'] ?? '').toString();
+      final description = (product['description'] ?? '').toString();
+
+      if (selectedCategoryName != 'All' &&
+          category.toLowerCase() != selectedCategoryName.toLowerCase()) {
+        return false;
+      }
+
+      if (selectedCondition != 'All' &&
+          condition.toLowerCase() != selectedCondition.toLowerCase()) {
+        return false;
+      }
+
+      if (query.isNotEmpty &&
+          !('$name $category $condition $seller $description')
+              .toLowerCase()
+              .contains(query)) {
+        return false;
+      }
+
+      final price = _priceOf(product);
+      if (minimumPrice != null && price < minimumPrice!) return false;
+      if (maximumPrice != null && price > maximumPrice!) return false;
+
+      if (onlyWithImages) {
+        final images = product['images'];
+        if (images is! List || images.isEmpty) return false;
+      }
+
+      return true;
+    }).toList();
+
+    switch (sortOption) {
+      case 'Oldest first':
+        result.sort((a, b) => _dateOf(a).compareTo(_dateOf(b)));
+        break;
+      case 'Price: low to high':
+        result.sort((a, b) => _priceOf(a).compareTo(_priceOf(b)));
+        break;
+      case 'Price: high to low':
+        result.sort((a, b) => _priceOf(b).compareTo(_priceOf(a)));
+        break;
+      case 'Name: A to Z':
+        result.sort((a, b) => _productName(a)
+            .toLowerCase()
+            .compareTo(_productName(b).toLowerCase()));
+        break;
+      case 'Newest first':
+      default:
+        result.sort((a, b) => _dateOf(b).compareTo(_dateOf(a)));
     }
 
-    final category = newCategories[selectedCategory];
-
-    return products
-        .where((product) =>
-            category == "All" ? true : product['category'] == category)
-        .toList();
+    return result;
   }
 
-  bool isLoading = true;
-// List<Map<String, dynamic>> products = [];
+  String _productName(Map<String, dynamic> product) =>
+      (product['name'] ?? product['productName'] ?? '').toString();
+
+  double _priceOf(Map<String, dynamic> product) {
+    final raw = product['price'];
+    if (raw is num) return raw.toDouble();
+    final cleaned = raw
+            ?.toString()
+            .replaceAll(',', '')
+            .replaceAll(RegExp(r'[^0-9.]'), '') ??
+        '';
+    return double.tryParse(cleaned) ?? 0;
+  }
+
+  DateTime _dateOf(Map<String, dynamic> product) {
+    final raw = product['createdAt'] ?? product['uploadedAt'];
+    if (raw is Timestamp) return raw.toDate();
+    if (raw is DateTime) return raw;
+    if (raw != null) {
+      final parsed = DateTime.tryParse(raw.toString());
+      if (parsed != null) return parsed;
+    }
+    return DateTime.fromMillisecondsSinceEpoch(0);
+  }
 
   @override
   void initState() {
     super.initState();
-    newCategories.insert(0, "All");
-
+    newCategories = List<String>.from(categories);
+    if (!newCategories.contains('All')) {
+      newCategories.insert(0, 'All');
+    }
     fetchProducts();
   }
 
@@ -91,11 +174,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          logoutUser();
-        },
-      ),
+      // floatingActionButton: FloatingActionButton(
+      //   onPressed: () {
+      //     logoutUser();
+      //   },
+      // ),
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
@@ -193,26 +276,76 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
 
-            // Product Grid
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
-              sliver: SliverGrid(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final product = filteredProducts[index];
-
-                    return _buildProductCard(product);
-                  },
-                  childCount: filteredProducts.length,
+            // Product grid / loading / empty state
+            if (isLoading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(40),
+                  child: Center(child: CircularProgressIndicator()),
                 ),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
-                  childAspectRatio: 0.65,
+              )
+            else if (filteredProducts.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 30, 24, 50),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.search_off_rounded,
+                        size: 52,
+                        color: lightTextColor,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'No items found',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: primaryTextColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Try another search or change your filters.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: secondaryTextColor),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: () {
+                          searchController.clear();
+                          setState(() {
+                            selectedCategory = 0;
+                            selectedCondition = 'All';
+                            minimumPrice = null;
+                            maximumPrice = null;
+                            onlyWithImages = false;
+                            sortOption = 'Newest first';
+                          });
+                        },
+                        child: const Text('Clear all filters'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+                sliver: SliverGrid(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) =>
+                        _buildProductCard(filteredProducts[index]),
+                    childCount: filteredProducts.length,
+                  ),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 0.65,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -240,7 +373,7 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Good morning 👋',
+                'Find your perfect item ✨',
                 style: TextStyle(
                   fontSize: 13,
                   color: secondaryTextColor,
@@ -288,33 +421,34 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: lightThemeColor,
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(
-          color: borderColor,
-        ),
+        border: Border.all(color: borderColor),
       ),
       child: TextField(
         controller: searchController,
-        decoration: const InputDecoration(
-          fillColor: lightThemeColor,
+        onChanged: (_) => setState(() {}),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
           hintText: 'Search products...',
-          hintStyle: TextStyle(
+          hintStyle: const TextStyle(
             color: lightTextColor,
             fontSize: 14,
           ),
-          prefixIcon: Icon(
+          prefixIcon: const Icon(
             Icons.search_rounded,
             color: secondaryTextColor,
             size: 23,
           ),
-          suffixIcon: Icon(
-            Icons.tune_rounded,
-            color: themeColor,
-            size: 21,
+          suffixIcon: IconButton(
+            tooltip: 'Open filters',
+            onPressed: _showFilters,
+            icon: const Icon(
+              Icons.tune_rounded,
+              color: themeColor,
+              size: 21,
+            ),
           ),
           border: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(
-            vertical: 16,
-          ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 16),
         ),
       ),
     );
@@ -363,26 +497,52 @@ class _HomeScreenState extends State<HomeScreen> {
   // --------------------------------------------------
 
   Widget _buildFilterSection() {
+    final activeCount = [
+      selectedCondition != 'All',
+      minimumPrice != null,
+      maximumPrice != null,
+      onlyWithImages,
+      sortOption != 'Newest first',
+    ].where((active) => active).length;
+
     return Row(
       children: [
-        _buildOptionButton(
-          icon: Icons.tune_rounded,
-          title: 'Filter',
+        Expanded(
+          flex: 12,
+          child: _buildOptionButton(
+            icon: Icons.tune_rounded,
+            title: activeCount == 0 ? 'Filter' : 'Filter ($activeCount)',
+            onTap: _showFilters,
+          ),
         ),
-        const SizedBox(width: 9),
-        _buildOptionButton(
-          icon: Icons.swap_vert_rounded,
-          title: 'Sort',
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 10,
+          child: _buildOptionButton(
+            icon: Icons.swap_vert_rounded,
+            title: 'Sort',
+            onTap: _showSortOptions,
+          ),
         ),
-        const SizedBox(width: 9),
-        _buildOptionButton(
-          icon: Icons.attach_money_rounded,
-          title: 'Price',
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 10,
+          child: _buildOptionButton(
+            icon: Icons.attach_money_rounded,
+            title: 'Price',
+            onTap: _showPriceFilter,
+          ),
         ),
-        const SizedBox(width: 9),
-        _buildOptionButton(
-          icon: Icons.auto_awesome_outlined,
-          title: 'New',
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 9,
+          child: _buildOptionButton(
+            icon: Icons.auto_awesome_outlined,
+            title: 'New',
+            onTap: () {
+              setState(() => sortOption = 'Newest first');
+            },
+          ),
         ),
       ],
     );
@@ -391,36 +551,448 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildOptionButton({
     required IconData icon,
     required String title,
+    required VoidCallback onTap,
   }) {
-    return Expanded(
-      child: Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: lightThemeColor,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: borderColor,
+    return Material(
+      color: lightThemeColor,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: secondaryTextColor),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: secondaryTextColor,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: secondaryTextColor,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: secondaryTextColor,
+      ),
+    );
+  }
+
+  Future<void> _showFilters() async {
+    final minController = TextEditingController(
+      text: minimumPrice?.toStringAsFixed(0) ?? '',
+    );
+    final maxController = TextEditingController(
+      text: maximumPrice?.toStringAsFixed(0) ?? '',
+    );
+
+    String tempCondition = selectedCondition;
+    bool tempOnlyWithImages = onlyWithImages;
+
+    final conditionValues = products
+        .map((p) => (p['condition'] ?? '').toString().trim())
+        .where((value) => value.isNotEmpty && value.toLowerCase() != 'all')
+        .toSet()
+        .toList()
+      ..sort();
+    final availableConditions = <String>['All', ...conditionValues];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Container(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                12,
+                20,
+                20 + MediaQuery.of(context).viewInsets.bottom,
               ),
+              decoration: const BoxDecoration(
+                color: whiteColor,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        height: 4,
+                        width: 42,
+                        decoration: BoxDecoration(
+                          color: borderColor,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Find your perfect item ✨',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: primaryTextColor,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            setSheetState(() {
+                              tempCondition = 'All';
+                              tempOnlyWithImages = false;
+                              minController.clear();
+                              maxController.clear();
+                            });
+                          },
+                          child: const Text('Reset'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Condition',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: primaryTextColor,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: availableConditions.map((condition) {
+                        final selected = tempCondition == condition;
+                        return ChoiceChip(
+                          label: Text(condition),
+                          selected: selected,
+                          onSelected: (_) => setSheetState(
+                            () => tempCondition = condition,
+                          ),
+                          selectedColor: themeColor.withOpacity(0.13),
+                          labelStyle: TextStyle(
+                            color: selected ? themeColor : secondaryTextColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          side: BorderSide(
+                            color: selected ? themeColor : borderColor,
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 22),
+                    const Text(
+                      'Price range',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: primaryTextColor,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: minController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: _priceInputDecoration('Minimum (\$)'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: maxController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: _priceInputDecoration('Maximum (\$)'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: tempOnlyWithImages,
+                      activeColor: themeColor,
+                      title: const Text(
+                        'Only show items with photos',
+                        style: TextStyle(fontSize: 14),
+                      ),
+                      onChanged: (value) => setSheetState(
+                        () => tempOnlyWithImages = value ?? false,
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: themeColor,
+                          foregroundColor: whiteColor,
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () {
+                          final min = _parseOptionalPrice(minController.text);
+                          final max = _parseOptionalPrice(maxController.text);
+
+                          if ((minController.text.trim().isNotEmpty &&
+                                  min == null) ||
+                              (maxController.text.trim().isNotEmpty &&
+                                  max == null)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Enter a valid price.'),
+                              ),
+                            );
+                            return;
+                          }
+
+                          if (min != null && max != null && min > max) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Minimum price cannot be greater than maximum price.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+
+                          setState(() {
+                            selectedCondition = tempCondition;
+                            minimumPrice = min;
+                            maximumPrice = max;
+                            onlyWithImages = tempOnlyWithImages;
+                          });
+                          Navigator.pop(sheetContext);
+                        },
+                        child: const Text(
+                          'Show matching items',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    minController.dispose();
+    maxController.dispose();
+  }
+
+  InputDecoration _priceInputDecoration(String label) {
+    return InputDecoration(
+      labelText: label,
+      filled: true,
+      fillColor: backgroundColor,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: borderColor),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: borderColor),
+      ),
+    );
+  }
+
+  double? _parseOptionalPrice(String value) {
+    final text = value.trim().replaceAll(',', '').replaceAll(r'$', '');
+    if (text.isEmpty) return null;
+    return double.tryParse(text);
+  }
+
+  Future<void> _showPriceFilter() async {
+    final minController = TextEditingController(
+      text: minimumPrice?.toStringAsFixed(0) ?? '',
+    );
+    final maxController = TextEditingController(
+      text: maximumPrice?.toStringAsFixed(0) ?? '',
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: const Text('Filter by price'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: minController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: _priceInputDecoration('Minimum price (\$)'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: maxController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: _priceInputDecoration('Maximum price (\$)'),
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              setState(() {
+                minimumPrice = null;
+                maximumPrice = null;
+              });
+              Navigator.pop(dialogContext);
+            },
+            child: const Text('Clear'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final min = _parseOptionalPrice(minController.text);
+              final max = _parseOptionalPrice(maxController.text);
+              if ((minController.text.trim().isNotEmpty && min == null) ||
+                  (maxController.text.trim().isNotEmpty && max == null)) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Enter a valid price.')),
+                );
+                return;
+              }
+              if (min != null && max != null && min > max) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Minimum price cannot be greater than maximum price.',
+                    ),
+                  ),
+                );
+                return;
+              }
+              setState(() {
+                minimumPrice = min;
+                maximumPrice = max;
+              });
+              Navigator.pop(dialogContext);
+            },
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+
+    minController.dispose();
+    maxController.dispose();
+  }
+
+  Future<void> _showSortOptions() async {
+    const options = [
+      'Newest first',
+      'Oldest first',
+      'Price: low to high',
+      'Price: high to low',
+      'Name: A to Z',
+    ];
+
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: whiteColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Sort products',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: primaryTextColor,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...options.map(
+                (option) => RadioListTile<String>(
+                  value: option,
+                  groupValue: sortOption,
+                  activeColor: themeColor,
+                  title: Text(option),
+                  onChanged: (value) => Navigator.pop(context, value),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (chosen != null && mounted) {
+      setState(() => sortOption = chosen);
+    }
+  }
+
+  Widget _buildProductImage(Map<String, dynamic> product) {
+    final images = product['images'];
+    if (images is List && images.isNotEmpty && images.first != null) {
+      try {
+        final encoded = images.first.toString();
+        final bytes = base64Decode(encoded.contains(',')
+            ? encoded.substring(encoded.indexOf(',') + 1)
+            : encoded);
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          errorBuilder: (_, __, ___) => _imagePlaceholder(),
+        );
+      } catch (_) {
+        return _imagePlaceholder();
+      }
+    }
+    return _imagePlaceholder();
+  }
+
+  Widget _imagePlaceholder() {
+    return const Center(
+      child: Icon(
+        Icons.image_not_supported_outlined,
+        size: 40,
+        color: lightTextColor,
       ),
     );
   }
@@ -462,12 +1034,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: lightThemeColor,
                     width: double.infinity,
                     height: double.infinity,
-                    child: Image.memory(
-                      base64Decode(product['images'][0]),
-
-                      // color: lightThemeColor,
-                      fit: BoxFit.cover,
-                    ),
+                    child: _buildProductImage(product),
                     // child: Image.network(
                     //   product['image'],
                     //   fit: BoxFit.cover,
@@ -513,7 +1080,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      product['name'],
+                      (product['name'] ??
+                              product['productName'] ??
+                              'Untitled item')
+                          .toString(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -536,7 +1106,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Flexible(
                           child: Text(
-                            product['condition'].toString(),
+                            (product['condition'] ?? 'Condition not specified')
+                                .toString(),
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 11,
@@ -555,7 +1126,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         Flexible(
                           child: Text(
-                            product['category'],
+                            (product['category'] ?? 'Other').toString(),
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 11,
@@ -584,7 +1155,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            product['sellerName'],
+                            (product['sellerName'] ?? 'Campus seller')
+                                .toString(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

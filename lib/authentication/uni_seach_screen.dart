@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:campusmarket/constant/const.dart';
 import 'package:campusmarket/constant/uni_list.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -85,7 +86,10 @@ class _UniversitySearchFieldState extends State<UniversitySearchField> {
           onTap: _showDropdown,
           decoration: InputDecoration(
             hintText: 'Search your university',
-            prefixIcon: const Icon(Icons.school_outlined),
+            prefixIcon: const Icon(
+              Icons.school_outlined,
+              color: themeColor,
+            ),
             suffixIcon: isLoading
                 ? const Padding(
                     padding: EdgeInsets.all(12),
@@ -99,7 +103,10 @@ class _UniversitySearchFieldState extends State<UniversitySearchField> {
                   )
                 : widget.controller.text.isNotEmpty
                     ? IconButton(
-                        icon: const Icon(Icons.clear),
+                        icon: const Icon(
+                          Icons.clear,
+                          color: themeColor,
+                        ),
                         onPressed: () {
                           widget.controller.clear();
 
@@ -109,7 +116,10 @@ class _UniversitySearchFieldState extends State<UniversitySearchField> {
                           });
                         },
                       )
-                    : const Icon(Icons.keyboard_arrow_down),
+                    : const Icon(
+                        Icons.keyboard_arrow_down,
+                        color: themeColor,
+                      ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
             ),

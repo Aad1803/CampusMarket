@@ -1,3 +1,7 @@
+import 'dart:ui';
+
+import 'package:campusmarket/authentication/sign_in.dart';
+import 'package:campusmarket/authentication/sign_up_screen.dart';
 import 'package:campusmarket/authentication/uni_seach_screen.dart';
 import 'package:campusmarket/constant/const.dart';
 import 'package:campusmarket/constant/uni_list.dart';
@@ -18,7 +22,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
-  static const Color primaryColor = Color(0xFF315C4C);
   static const Color backgroundColor = Color(0xFFF7F8F5);
   static const Color textColor = Color(0xFF202720);
   static const Color mutedColor = Color(0xFF7B827B);
@@ -61,134 +64,136 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: _db.collection('users').doc(_uid).snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _errorView('Could not load your profile.');
-          }
+      body: _loggingOut == true
+          ? Container()
+          : StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: _db.collection('users').doc(user['userId']).snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return _errorView('Could not load your profile.');
+                }
 
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: primaryColor),
-            );
-          }
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: themeColor),
+                  );
+                }
 
-          final data = user ?? <String, dynamic>{};
+                final data = user ?? <String, dynamic>{};
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildProfileHeader(data),
-                const SizedBox(height: 22),
-                _buildStats(),
-                const SizedBox(height: 28),
-                _sectionTitle('My Marketplace'),
-                const SizedBox(height: 12),
-                _buildMenuCard([
-                  _menuItem(
-                    icon: Icons.inventory_2_outlined,
-                    title: 'My Listings',
-                    subtitle: 'Manage the items you are selling',
-                    onTap: () => _openMyListings(),
-                  ),
-                  _menuDivider(),
-                  _menuItem(
-                    icon: Icons.favorite_border_rounded,
-                    title: 'Saved Items',
-                    subtitle: 'Products you have saved',
-                    onTap: () => _openSavedItems(),
-                  ),
-                ]),
-                const SizedBox(height: 26),
-                _sectionTitle('Account'),
-                const SizedBox(height: 12),
-                _buildMenuCard([
-                  _menuItem(
-                    icon: Icons.person_outline_rounded,
-                    title: 'Edit Profile',
-                    subtitle: 'Update your personal information',
-                    onTap: _editProfile,
-                  ),
-                  _menuDivider(),
-                  _menuItem(
-                    icon: Icons.school_outlined,
-                    title: 'My University',
-                    subtitle: _text(data['university'], 'Not selected'),
-                    onTap: () => _editProfile(),
-                  ),
-                  _menuDivider(),
-                  _menuItem(
-                    icon: Icons.settings_outlined,
-                    title: 'Settings',
-                    subtitle: 'Account preferences',
-                    onTap: _showSettings,
-                  ),
-                ]),
-                const SizedBox(height: 26),
-                _sectionTitle('Support'),
-                const SizedBox(height: 12),
-                _buildMenuCard([
-                  _menuItem(
-                    icon: Icons.help_outline_rounded,
-                    title: 'Help & Support',
-                    subtitle: 'Get help using CampusMarket',
-                    onTap: _showHelp,
-                  ),
-                  _menuDivider(),
-                  _menuItem(
-                    icon: Icons.info_outline_rounded,
-                    title: 'About CampusMarket',
-                    subtitle: 'Learn about our marketplace',
-                    onTap: _showAbout,
-                  ),
-                ]),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: OutlinedButton.icon(
-                    onPressed: _loggingOut ? null : _confirmLogout,
-                    icon: _loggingOut
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildProfileHeader(data),
+                      const SizedBox(height: 22),
+                      _buildStats(),
+                      const SizedBox(height: 28),
+                      _sectionTitle('My Marketplace'),
+                      const SizedBox(height: 12),
+                      _buildMenuCard([
+                        _menuItem(
+                          icon: Icons.inventory_2_outlined,
+                          title: 'My Listings',
+                          subtitle: 'Manage the items you are selling',
+                          onTap: () => _openMyListings(),
+                        ),
+                        _menuDivider(),
+                        _menuItem(
+                          icon: Icons.favorite_border_rounded,
+                          title: 'Saved Items',
+                          subtitle: 'Products you have saved',
+                          onTap: () => _openSavedItems(),
+                        ),
+                      ]),
+                      const SizedBox(height: 26),
+                      _sectionTitle('Account'),
+                      const SizedBox(height: 12),
+                      _buildMenuCard([
+                        _menuItem(
+                          icon: Icons.person_outline_rounded,
+                          title: 'Edit Profile',
+                          subtitle: 'Update your personal information',
+                          onTap: _editProfile,
+                        ),
+                        _menuDivider(),
+                        _menuItem(
+                          icon: Icons.school_outlined,
+                          title: 'My University',
+                          subtitle: _text(data['university'], 'Not selected'),
+                          onTap: () => _editProfile(),
+                        ),
+                        _menuDivider(),
+                        _menuItem(
+                          icon: Icons.settings_outlined,
+                          title: 'Settings',
+                          subtitle: 'Account preferences',
+                          onTap: _showSettings,
+                        ),
+                      ]),
+                      const SizedBox(height: 26),
+                      _sectionTitle('Support'),
+                      const SizedBox(height: 12),
+                      _buildMenuCard([
+                        _menuItem(
+                          icon: Icons.help_outline_rounded,
+                          title: 'Help & Support',
+                          subtitle: 'Get help using CampusMarket',
+                          onTap: _showHelp,
+                        ),
+                        _menuDivider(),
+                        _menuItem(
+                          icon: Icons.info_outline_rounded,
+                          title: 'About CampusMarket',
+                          subtitle: 'Learn about our marketplace',
+                          onTap: _showAbout,
+                        ),
+                      ]),
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: OutlinedButton.icon(
+                          onPressed: _loggingOut ? null : _confirmLogout,
+                          icon: _loggingOut
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.logout_rounded),
+                          label: Text(
+                            _loggingOut ? 'Signing out...' : 'Log Out',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red.shade700,
+                            side: BorderSide(color: Colors.red.shade200),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                          )
-                        : const Icon(Icons.logout_rounded),
-                    label: Text(
-                      _loggingOut ? 'Signing out...' : 'Log Out',
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red.shade700,
-                      side: BorderSide(color: Colors.red.shade200),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 20),
+                      const Center(
+                        child: Text(
+                          'CAMPUSMARKET  •  MADE FOR STUDENTS',
+                          style: TextStyle(
+                            color: mutedColor,
+                            fontSize: 10,
+                            letterSpacing: 1.4,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 20),
-                const Center(
-                  child: Text(
-                    'CAMPUSMARKET  •  MADE FOR STUDENTS',
-                    style: TextStyle(
-                      color: mutedColor,
-                      fontSize: 10,
-                      letterSpacing: 1.4,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
+                );
+              },
             ),
-          );
-        },
-      ),
     );
   }
 
@@ -220,7 +225,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFE8ECE7)),
+        border: Border.all(color: lightThemeColor),
       ),
       child: Column(
         children: [
@@ -228,14 +233,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               CircleAvatar(
                 radius: 48,
-                backgroundColor: const Color(0xFFE5EDE7),
+                backgroundColor: lightThemeColor,
                 backgroundImage:
                     photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
                 child: photoUrl.isEmpty
                     ? const Icon(
                         Icons.person_rounded,
                         size: 48,
-                        color: primaryColor,
+                        color: themeColor,
                       )
                     : null,
               ),
@@ -248,7 +253,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(7),
                     decoration: const BoxDecoration(
-                      color: primaryColor,
+                      color: themeColor,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
@@ -289,7 +294,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               vertical: 9,
             ),
             decoration: BoxDecoration(
-              color: const Color(0xFFEDF3EE),
+              color: lightThemeColor,
               borderRadius: BorderRadius.circular(30),
             ),
             child: Row(
@@ -298,7 +303,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const Icon(
                   Icons.school_rounded,
                   size: 16,
-                  color: primaryColor,
+                  color: themeColor,
                 ),
                 const SizedBox(width: 7),
                 Flexible(
@@ -306,7 +311,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     university,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
-                      color: primaryColor,
+                      color: themeColor,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -378,11 +383,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE8ECE7)),
+        border: Border.all(color: lightThemeColor),
       ),
       child: Column(
         children: [
-          Icon(icon, color: primaryColor, size: 22),
+          Icon(icon, color: themeColor, size: 22),
           const SizedBox(height: 9),
           Text(
             value,
@@ -447,10 +452,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         width: 43,
         height: 43,
         decoration: BoxDecoration(
-          color: const Color(0xFFEDF3EE),
+          color: lightThemeColor,
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Icon(icon, color: primaryColor, size: 22),
+        child: Icon(icon, color: themeColor, size: 22),
       ),
       title: Text(
         title,
@@ -594,10 +599,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       TextFormField(
                         controller: usernameController,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                           labelText: 'Username',
                           prefixText: '@',
-                          border: OutlineInputBorder(),
                         ),
                         validator: (value) {
                           final username = (value ?? '').trim();
@@ -632,10 +639,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         controller: bioController,
                         maxLines: 3,
                         maxLength: 150,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Bio (optional)',
                           hintText: 'A little about you...',
-                          border: OutlineInputBorder(),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                       if (errorMessage != null) ...[
@@ -653,12 +662,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 TextButton(
                   onPressed:
                       saving ? null : () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Cancel'),
+                  child: const Text(
+                    'Cancel',
+                    style: TextStyle(color: themeColor),
+                  ),
                 ),
                 FilledButton(
                   onPressed: saving ? null : saveProfile,
                   style: FilledButton.styleFrom(
-                    backgroundColor: primaryColor,
+                    backgroundColor: themeColor,
                   ),
                   child: saving
                       ? const SizedBox(
@@ -831,7 +843,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             style: FilledButton.styleFrom(
               backgroundColor: Colors.red.shade700,
             ),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () async {
+              await logoutUser();
+              Navigator.pop(context, true);
+            },
             child: const Text('Log Out'),
           ),
         ],
@@ -843,15 +858,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _loggingOut = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('isLoggedIn', false);
       await _auth.signOut();
 
       if (!mounted) return;
 
       // Replace this route with your app's actual login/signup route.
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        '/login',
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => SignInScreen()),
         (route) => false,
       );
     } catch (_) {
